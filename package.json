@@ -1,0 +1,29 @@
+{
+  "name": "ai-social-organizer",
+  "version": "1.0.0",
+  "description": "Agentic AI-powered personal and social scheduling assistant using TypeScript, LangGraph, MCP and multi-agent orchestration.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "tsx src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/QAFerenc/AI-Social-Organizer.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/QAFerenc/AI-Social-Organizer/issues"
+  },
+  "homepage": "https://github.com/QAFerenc/AI-Social-Organizer#readme",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
