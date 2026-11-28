@@ -4,12 +4,14 @@ import { AppService } from './app.service.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { UsersModule } from './users/users.module.js';
 import { CalendarModule } from './calendar/calendar.module.js';
+import { BookingsModule } from './bookings/bookings.module.js';
 
 @Module({
   imports: [
     PrismaModule,
     UsersModule,
     CalendarModule,
+    BookingsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

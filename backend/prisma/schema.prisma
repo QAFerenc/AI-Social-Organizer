@@ -25,8 +25,12 @@ model User {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  calendarEvents CalendarEvent[]
-  busyPeriods    BusyPeriod[]
+  calendarEvents      CalendarEvent[]
+  busyPeriods         BusyPeriod[]
+  organizedBookings   Booking[]            @relation("OrganizedBookings")
+  bookingParticipants BookingParticipant[]
+
+  bookingHistory BookingHistory[] @relation("BookingHistoryActor")
 }
 
 enum EventStatus {
@@ -54,6 +58,7 @@ enum DayOfWeek {
 model CalendarEvent {
   id          String      @id @default(uuid()) @db.Uuid
   userId      String      @db.Uuid
+  bookingId   String?     @db.Uuid
   title       String
   description String?
   location    String?
@@ -65,8 +70,10 @@ model CalendarEvent {
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  booking Booking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
 
+  @@unique([bookingId, userId])
   @@index([userId, startTime])
   @@index([userId, endTime])
 }
@@ -86,4 +93,133 @@ model BusyPeriod {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, dayOfWeek])
+}
+
+enum BookingType {
+  PERSONAL
+  GROUP
+  EXTERNAL
+}
+
+enum BookingStatus {
+  DRAFT
+  PENDING
+  CONFIRMED
+  REJECTED
+  CANCELLATION_PENDING
+  CANCELLED
+  RESCHEDULING
+  COMPLETED
+  FAILED
+}
+
+enum ParticipantStatus {
+  INVITED
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+}
+
+enum BookingAction {
+  CREATED
+  INVITATION_SENT
+  PARTICIPANT_ACCEPTED
+  PARTICIPANT_DECLINED
+  PARTICIPANT_WITHDRAWN
+  CONFIRMED
+  CANCELLATION_REQUESTED
+  CANCELLED
+  RESCHEDULING_REQUESTED
+  RESCHEDULED
+  COMPLETED
+  FAILED
+}
+
+model Booking {
+  id          String        @id @default(uuid()) @db.Uuid
+  organizerId String        @db.Uuid
+  title       String
+  description String?
+  location    String?
+  type        BookingType
+  status      BookingStatus @default(DRAFT)
+
+  startTime DateTime? @db.Timestamptz(3)
+  endTime   DateTime? @db.Timestamptz(3)
+
+  proposedStartTime DateTime? @db.Timestamptz(3)
+  proposedEndTime   DateTime? @db.Timestamptz(3)
+
+  externalProviderName  String?
+  externalProviderEmail String?
+  externalReference     String?
+
+  cancellationReason String?
+  cancelledAt        DateTime?
+  confirmedAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organizer User @relation("OrganizedBookings", fields: [organizerId], references: [id], onDelete: Restrict)
+
+  participants   BookingParticipant[]
+  history        BookingHistory[]
+  calendarEvents CalendarEvent[]
+
+  @@index([organizerId, status])
+  @@index([status, startTime])
+}
+
+model BookingParticipant {
+  id           String            @id @default(uuid()) @db.Uuid
+  bookingId    String            @db.Uuid
+  userId       String            @db.Uuid
+  status       ParticipantStatus @default(INVITED)
+  isRequired   Boolean           @default(true)
+  responseNote String?
+
+  invitedAt   DateTime  @default(now())
+  respondedAt DateTime?
+  withdrawnAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, userId])
+  @@index([userId, status])
+  @@index([bookingId, status])
+}
+
+model BookingHistory {
+  id        String           @id @default(uuid()) @db.Uuid
+  bookingId String           @db.Uuid
+  actorId   String?          @db.Uuid
+  actorType BookingActorType
+  action    BookingAction
+
+  previousStatus BookingStatus?
+  newStatus      BookingStatus?
+
+  description String?
+  metadata    Json?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  actor   User?   @relation("BookingHistoryActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([bookingId, createdAt])
+  @@index([actorId])
+  @@index([action])
+}
+
+enum BookingActorType {
+  USER
+  AI_AGENT
+  SYSTEM
+  EXTERNAL
 }
