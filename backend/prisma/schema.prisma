@@ -24,4 +24,66 @@ model User {
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+
+  calendarEvents CalendarEvent[]
+  busyPeriods    BusyPeriod[]
+}
+
+enum EventStatus {
+  TENTATIVE
+  CONFIRMED
+  CANCELLED
+}
+
+enum EventSource {
+  MANUAL
+  AI_AGENT
+  EXTERNAL
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+model CalendarEvent {
+  id          String      @id @default(uuid()) @db.Uuid
+  userId      String      @db.Uuid
+  title       String
+  description String?
+  location    String?
+  startTime   DateTime    @db.Timestamptz(3)
+  endTime     DateTime    @db.Timestamptz(3)
+  status      EventStatus @default(CONFIRMED)
+  source      EventSource @default(MANUAL)
+  isBusy      Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startTime])
+  @@index([userId, endTime])
+}
+
+model BusyPeriod {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  title       String
+  dayOfWeek   DayOfWeek
+  startMinute Int
+  endMinute   Int
+  timezone    String    @default("UTC")
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, dayOfWeek])
 }

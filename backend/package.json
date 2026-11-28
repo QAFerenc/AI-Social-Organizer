@@ -16,7 +16,7 @@
     "start:prod": "node dist/main",
     "lint": "oxlint --type-aware src/ test/",
     "test": "vitest run --exclude \"**/*.integration.spec.ts\"",
-    "test:integration": "vitest run src/users/users.integration.spec.ts --testTimeout=30000",
+    "test:integration": "vitest run integration.spec.ts --testTimeout=30000 --hookTimeout=30000",    
     "test:all": "npm run test && npm run test:integration",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
