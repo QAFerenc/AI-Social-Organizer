@@ -31,6 +31,9 @@ model User {
   bookingParticipants BookingParticipant[]
 
   bookingHistory BookingHistory[] @relation("BookingHistoryActor")
+
+  agentPreference AgentPreference?
+  agentTasks      AgentTask[]
 }
 
 enum EventStatus {
@@ -222,4 +225,229 @@ enum BookingActorType {
   AI_AGENT
   SYSTEM
   EXTERNAL
+}
+
+enum AgentAutonomyLevel {
+  ASSISTED
+  SEMI_AUTONOMOUS
+  AUTONOMOUS
+}
+
+enum TransportMode {
+  ANY
+  WALKING
+  CYCLING
+  PUBLIC_TRANSPORT
+  DRIVING
+}
+
+enum AgentTaskType {
+  PERSONAL_APPOINTMENT
+  GROUP_EVENT
+  EXTERNAL_BOOKING
+  PROVIDER_SEARCH
+  CALENDAR_MANAGEMENT
+  COMMUNICATION
+  RESCHEDULING
+  CANCELLATION
+  GENERAL
+}
+
+enum AgentTaskStatus {
+  PENDING
+  PLANNING
+  RUNNING
+  WAITING_FOR_APPROVAL
+  WAITING_FOR_RESPONSE
+  RETRY_PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AgentTaskPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum AgentStepType {
+  ANALYSIS
+  PLANNING
+  SEARCH
+  CALENDAR_CHECK
+  NEGOTIATION
+  COMMUNICATION
+  TOOL_CALL
+  APPROVAL
+  BOOKING
+  VALIDATION
+  REPLANNING
+  REPORTING
+  GENERAL
+}
+
+enum AgentStepStatus {
+  PENDING
+  RUNNING
+  WAITING
+  COMPLETED
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+enum AgentLogLevel {
+  DEBUG
+  INFO
+  WARN
+  ERROR
+}
+
+enum AgentLogEventType {
+  TASK_CREATED
+  TASK_STATUS_CHANGED
+  PLAN_CREATED
+  PLAN_UPDATED
+  STEP_CREATED
+  STEP_STARTED
+  STEP_COMPLETED
+  STEP_FAILED
+  TOOL_CALL_STARTED
+  TOOL_CALL_COMPLETED
+  TOOL_CALL_FAILED
+  APPROVAL_REQUESTED
+  APPROVAL_RECEIVED
+  APPROVAL_REJECTED
+  RESPONSE_RECEIVED
+  RETRY_SCHEDULED
+  TASK_COMPLETED
+  TASK_FAILED
+  TASK_CANCELLED
+  VALIDATION_FAILED
+  GENERAL
+}
+
+model AgentPreference {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @db.Uuid
+
+  isEnabled         Boolean            @default(true)
+  preferredLanguage String             @default("en")
+  autonomyLevel     AgentAutonomyLevel @default(ASSISTED)
+
+  defaultDurationMinutes  Int           @default(60)
+  minimumNoticeMinutes    Int           @default(1440)
+  maximumSearchDistanceKm Int           @default(10)
+  preferredTransport      TransportMode @default(ANY)
+
+  maximumSearchResults       Int @default(10)
+  maximumNegotiationAttempts Int @default(3)
+
+  allowExternalCommunication Boolean @default(false)
+  allowAutomaticBooking      Boolean @default(false)
+  requireHumanApproval       Boolean @default(true)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AgentTask {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+
+  title           String
+  originalRequest String
+  taskType        AgentTaskType     @default(GENERAL)
+  status          AgentTaskStatus   @default(PENDING)
+  priority        AgentTaskPriority @default(NORMAL)
+
+  context     Json?
+  plan        Json?
+  planVersion Int   @default(0)
+  result      Json?
+
+  errorCode    String?
+  errorMessage String?
+
+  retryCount Int @default(0)
+  maxRetries Int @default(3)
+
+  nextRetryAt DateTime? @db.Timestamptz(3)
+  deadlineAt  DateTime? @db.Timestamptz(3)
+
+  startedAt   DateTime? @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  failedAt    DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  steps         AgentTaskStep[]
+  executionLogs AgentExecutionLog[]
+
+  @@index([userId, status])
+  @@index([status, priority, createdAt])
+  @@index([status, nextRetryAt])
+  @@index([status, deadlineAt])
+}
+
+model AgentTaskStep {
+  id     String @id @default(uuid()) @db.Uuid
+  taskId String @db.Uuid
+
+  planVersion    Int
+  sequenceNumber Int
+
+  name        String
+  description String?
+
+  stepType AgentStepType
+  status   AgentStepStatus @default(PENDING)
+
+  toolName String?
+  input    Json?
+  output   Json?
+
+  errorMessage String?
+  retryCount   Int     @default(0)
+
+  startedAt   DateTime? @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  task          AgentTask           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  executionLogs AgentExecutionLog[]
+
+  @@unique([taskId, planVersion, sequenceNumber])
+  @@index([taskId, status])
+}
+
+model AgentExecutionLog {
+  id     String  @id @default(uuid()) @db.Uuid
+  taskId String  @db.Uuid
+  stepId String? @db.Uuid
+
+  level     AgentLogLevel     @default(INFO)
+  eventType AgentLogEventType
+
+  message    String
+  metadata   Json?
+  durationMs Int?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  task AgentTask      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  step AgentTaskStep? @relation(fields: [stepId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+  @@index([stepId])
+  @@index([level, createdAt])
 }

@@ -5,6 +5,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { UsersModule } from './users/users.module.js';
 import { CalendarModule } from './calendar/calendar.module.js';
 import { BookingsModule } from './bookings/bookings.module.js';
+import { AgentsModule } from './agents/agents.module.js';
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { BookingsModule } from './bookings/bookings.module.js';
     UsersModule,
     CalendarModule,
     BookingsModule,
+    AgentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
