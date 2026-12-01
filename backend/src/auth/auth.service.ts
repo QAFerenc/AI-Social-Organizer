@@ -5,15 +5,19 @@ import {
   BadRequestException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+
 import { UsersService } from '../users/users.service.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { PasswordService } from './password.service.js';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly usersService: UsersService,
+    private readonly passwordService: PasswordService,
   ) {}
 
   async register(input: RegisterDto) {
@@ -56,7 +60,7 @@ export class AuthService {
         emailVerified: false,
         isActive: true,
       });
-    } catch (error: unknown) {
+    } catch (error) {
       if (
         typeof error === 'object' &&
         error !== null &&
@@ -72,15 +76,21 @@ export class AuthService {
     }
   }
 
-  private hashPassword(
+  private async hashPassword(
     password: string,
   ): Promise<string> {
-    void password;
+    try {
+      return await this.passwordService.hashPassword(
+        password,
+      );
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
 
-    return Promise.reject(
-      new ServiceUnavailableException(
-        'Registration is not available until secure password hashing is configured',
-      ),
-    );
+      throw new ServiceUnavailableException(
+        'Secure password processing is temporarily unavailable',
+      );
+    }
   }
 }

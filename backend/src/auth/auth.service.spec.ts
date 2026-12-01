@@ -17,6 +17,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
 import { AuthService } from './auth.service.js';
+import type { PasswordService } from './password.service.js';
 import { AuthController } from './auth.controller.js';
 import { RegisterDto } from './dto/register.dto.js';
 import type { UsersService } from '../users/users.service.js';
@@ -284,15 +285,12 @@ describe('AuthService - Unit Tests', () => {
     create: vi.fn(),
   };
 
+  const passwordServiceMock = {
+    hashPassword: vi.fn(),
+  };
+
   function mockPasswordHashing() {
-    return vi.spyOn(
-      service as unknown as {
-        hashPassword(
-          password: string,
-        ): Promise<string>;
-      },
-      'hashPassword',
-    ).mockResolvedValue('mock-password-hash');
+    return passwordServiceMock.hashPassword.mockResolvedValue('mock-password-hash');
   }
 
   beforeEach(() => {
@@ -301,8 +299,11 @@ describe('AuthService - Unit Tests', () => {
     usersServiceMock.findByEmail.mockResolvedValue(null);
     usersServiceMock.create.mockResolvedValue(mockUser);
 
+    mockPasswordHashing();
+
     service = new AuthService(
       usersServiceMock as unknown as UsersService,
+      passwordServiceMock as unknown as PasswordService,
     );
   });
 
@@ -341,7 +342,8 @@ describe('AuthService - Unit Tests', () => {
     ).not.toHaveBeenCalled();
   });
 
-  it('UT169 - blocks registration without secure hashing', async () => {
+  it('UT169 - blocks registration when secure hashing fails', async () => {
+    passwordServiceMock.hashPassword.mockRejectedValue(new Error('Hashing failed'));
     await expect(
       service.register(validInput),
     ).rejects.toBeInstanceOf(
@@ -354,18 +356,12 @@ describe('AuthService - Unit Tests', () => {
   });
 
   it('UT170 - normalizes email before database lookup', async () => {
-    await expect(
-      service.register({
-        ...validInput,
-        email: '  USER@EXAMPLE.COM  ',
-      }),
-    ).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
-    );
+    await expect(service.register({
+      ...validInput,
+      email: '  USER@EXAMPLE.COM  ',
+    })).resolves.toEqual(mockUser);
 
-    expect(
-      usersServiceMock.findByEmail,
-    ).toHaveBeenCalledWith('user@example.com');
+    expect(usersServiceMock.findByEmail).toHaveBeenCalledWith('user@example.com');
   });
 
   it('UT171 - creates user with mocked password hashing', async () => {
@@ -466,6 +462,40 @@ describe('AuthService - Unit Tests', () => {
     expect(result.emailVerified).toBe(false);
     expect(result.isActive).toBe(true);
   });
+
+  it('UT207 - does not hash invalid registration input', async () => {
+    await expect(service.register({ ...validInput, password: 'short' }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(passwordServiceMock.hashPassword).not.toHaveBeenCalled();
+  });
+
+  it('UT208 - does not hash a duplicate account password', async () => {
+    usersServiceMock.findByEmail.mockResolvedValue(mockUser);
+    await expect(service.register(validInput)).rejects.toBeInstanceOf(ConflictException);
+    expect(passwordServiceMock.hashPassword).not.toHaveBeenCalled();
+  });
+
+  it('UT209 - passes password whitespace unchanged to hashing', async () => {
+    const password = '  ExamplePassword2026!  ';
+    await service.register({ ...validInput, password });
+    expect(passwordServiceMock.hashPassword).toHaveBeenCalledExactlyOnceWith(password);
+  });
+
+  it('UT210 - preserves password validation exceptions', async () => {
+    const error = new BadRequestException('Invalid password');
+    passwordServiceMock.hashPassword.mockRejectedValue(error);
+    await expect(service.register(validInput)).rejects.toBe(error);
+    expect(usersServiceMock.create).not.toHaveBeenCalled();
+  });
+
+  it('UT211 - hides internal hashing error details', async () => {
+    passwordServiceMock.hashPassword.mockRejectedValue(new Error('Internal hashing failure'));
+    await expect(service.register(validInput)).rejects.toMatchObject({
+      message: 'Secure password processing is temporarily unavailable',
+    });
+    expect(usersServiceMock.create).not.toHaveBeenCalled();
+  });
+
 });
 
 describe('AuthController - Unit Tests', () => {
