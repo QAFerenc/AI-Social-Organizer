@@ -1,0 +1,30 @@
+import 'reflect-metadata';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { EmailVerificationController } from './email-verification.controller.js';
+import { EmailVerificationService } from './email-verification.service.js';
+import { VerificationResendService } from './verification-resend.service.js';
+
+describe('Verification HTTP API (isolated controller)', () => {
+  let app: INestApplication;
+  const token = 'a'.repeat(64);
+  const verification = { verifyToken: vi.fn() };
+  const resend = { resend: vi.fn() };
+  const generic = { message: 'If an eligible account exists, a verification email may be sent.' };
+  beforeAll(async () => { const module = await Test.createTestingModule({ controllers: [EmailVerificationController], providers: [{ provide: EmailVerificationService, useValue: verification }, { provide: VerificationResendService, useValue: resend }] }).compile(); app = module.createNestApplication(); app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, validationError: { target: false, value: false } })); await app.init(); });
+  beforeEach(() => { vi.resetAllMocks(); verification.verifyToken.mockResolvedValue({ emailVerified: true }); resend.resend.mockResolvedValue(generic); });
+  afterAll(async () => { if (app) await app.close(); });
+  it('API016 - verifies valid token', async () => { const r = await request(app.getHttpServer()).post('/auth/verify-email').send({ token }).expect(200); expect(r.body).toEqual({ emailVerified: true }); expect(verification.verifyToken).toHaveBeenCalledExactlyOnceWith(token); });
+  it('API017 - rejects missing token', async () => { await request(app.getHttpServer()).post('/auth/verify-email').send({}).expect(400); expect(verification.verifyToken).not.toHaveBeenCalled(); });
+  it('API018 - rejects short token', async () => { await request(app.getHttpServer()).post('/auth/verify-email').send({ token: 'bad' }).expect(400); expect(verification.verifyToken).not.toHaveBeenCalled(); });
+  it('API019 - rejects non-string token', async () => { await request(app.getHttpServer()).post('/auth/verify-email').send({ token: 123 }).expect(400); expect(verification.verifyToken).not.toHaveBeenCalled(); });
+  it('API020 - rejects extra fields', async () => { await request(app.getHttpServer()).post('/auth/verify-email').send({ token, emailVerified: true }).expect(400); expect(verification.verifyToken).not.toHaveBeenCalled(); });
+  it('API021 - invalid token response hides token', async () => { verification.verifyToken.mockRejectedValueOnce(new BadRequestException('Invalid or expired verification token')); const r = await request(app.getHttpServer()).post('/auth/verify-email').send({ token }).expect(400); expect(r.text).not.toContain(token); });
+  it('API022 - GET cannot consume token', async () => { await request(app.getHttpServer()).get('/auth/verify-email').query({ token }).expect(404); expect(verification.verifyToken).not.toHaveBeenCalled(); });
+  it('API023 - resend normalizes email', async () => { const r = await request(app.getHttpServer()).post('/auth/resend-verification').send({ email: ' TEST@EXAMPLE.COM ' }).expect(202); expect(r.body).toEqual(generic); expect(resend.resend).toHaveBeenCalledExactlyOnceWith('test@example.com'); });
+  it('API024 - rejects invalid resend email', async () => { await request(app.getHttpServer()).post('/auth/resend-verification').send({ email: 'bad' }).expect(400); expect(resend.resend).not.toHaveBeenCalled(); });
+  it('API025 - rejects extra resend fields', async () => { await request(app.getHttpServer()).post('/auth/resend-verification').send({ email: 'test@example.com', userId: 'other' }).expect(400); expect(resend.resend).not.toHaveBeenCalled(); });
+});

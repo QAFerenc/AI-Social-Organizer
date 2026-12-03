@@ -32,8 +32,9 @@ model User {
 
   bookingHistory BookingHistory[] @relation("BookingHistoryActor")
 
-  agentPreference AgentPreference?
-  agentTasks      AgentTask[]
+  agentPreference         AgentPreference?
+  agentTasks              AgentTask[]
+  emailVerificationTokens EmailVerificationToken[]
 }
 
 enum EventStatus {
@@ -450,4 +451,20 @@ model AgentExecutionLog {
   @@index([taskId, createdAt])
   @@index([stepId])
   @@index([level, createdAt])
+}
+
+model EmailVerificationToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  email      String
+  tokenHash  String    @unique @db.VarChar(64)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  revokedAt  DateTime? @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
 }

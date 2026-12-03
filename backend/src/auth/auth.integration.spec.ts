@@ -6,6 +6,7 @@ import { BadRequestException, ConflictException, ServiceUnavailableException } f
 import { PrismaService } from '../prisma/prisma.service.js';
 import { UsersService } from '../users/users.service.js';
 import { AuthService } from './auth.service.js';
+import type { EmailService } from '../email/email.service.js';
 import { PasswordService, PASSWORD_CONFIG } from './password.service.js';
 
 describe('AuthService - Integration Tests', () => {
@@ -33,7 +34,7 @@ describe('AuthService - Integration Tests', () => {
     await prisma.$connect();
     usersService = new UsersService(prisma);
     passwordService = new PasswordService();
-    authService = new AuthService(usersService, passwordService);
+    authService = new AuthService(usersService, passwordService, { sendVerificationEmail: vi.fn().mockResolvedValue(undefined) } as unknown as EmailService);
   }, 60000);
   afterEach(() => { vi.restoreAllMocks(); });
   afterAll(async () => {

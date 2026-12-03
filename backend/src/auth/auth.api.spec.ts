@@ -7,6 +7,7 @@ import request from 'supertest';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { AuthModule } from './auth.module.js';
+import { EmailService } from '../email/email.service.js';
 import { PasswordService } from './password.service.js';
 import { UsersService } from '../users/users.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -92,7 +93,7 @@ describe('AuthController - Password Security HTTP Tests', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [AuthController],
-      providers: [AuthService, PasswordService, { provide: UsersService, useValue: usersServiceMock }],
+      providers: [AuthService, PasswordService, { provide: EmailService, useValue: { sendVerificationEmail: vi.fn().mockResolvedValue(undefined) } }, { provide: UsersService, useValue: usersServiceMock }],
     }).compile();
     passwordService = moduleRef.get(PasswordService);
     app = moduleRef.createNestApplication();

@@ -1,4 +1,3 @@
-
 import 'reflect-metadata';
 import {
   describe,
@@ -17,6 +16,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
 import { AuthService } from './auth.service.js';
+import type { EmailService } from '../email/email.service.js';
 import type { PasswordService } from './password.service.js';
 import { AuthController } from './auth.controller.js';
 import { RegisterDto } from './dto/register.dto.js';
@@ -304,6 +304,7 @@ describe('AuthService - Unit Tests', () => {
     service = new AuthService(
       usersServiceMock as unknown as UsersService,
       passwordServiceMock as unknown as PasswordService,
+      { sendVerificationEmail: vi.fn().mockResolvedValue(undefined) } as unknown as EmailService,
     );
   });
 
@@ -383,6 +384,7 @@ describe('AuthService - Unit Tests', () => {
       timezone: 'Europe/Budapest',
       emailVerified: false,
       isActive: true,
+      emailVerificationTokens: { create: { email: 'user@example.com', tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/), createdAt: expect.any(Date), expiresAt: expect.any(Date) } },
     });
 
     expect(result).toEqual(mockUser);

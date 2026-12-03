@@ -1,4 +1,3 @@
-
 import {
   Injectable,
   ConflictException,
@@ -11,6 +10,8 @@ import { validate } from 'class-validator';
 
 import { UsersService } from '../users/users.service.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { EmailService } from '../email/email.service.js';
+import { createVerificationToken } from './email-verification.service.js';
 import { PasswordService } from './password.service.js';
 
 @Injectable()
@@ -18,6 +19,7 @@ export class AuthService {
   constructor(
     private readonly usersService: UsersService,
     private readonly passwordService: PasswordService,
+    private readonly emailService: EmailService,
   ) {}
 
   async register(input: RegisterDto) {
@@ -50,6 +52,18 @@ export class AuthService {
     const passwordHash =
       await this.hashPassword(data.password);
 
+    const { token, tokenHash, createdAt, expiresAt } = createVerificationToken();
+    const user = await this.persistRegistration(data, passwordHash, tokenHash, createdAt, expiresAt);
+    try {
+      await this.emailService.sendVerificationEmail(user.email, token, expiresAt);
+    } catch {
+      // Account and token are committed; resend can recover delivery.
+      // Do not log credentials, recipient addresses or tokens.
+    }
+    return user;
+  }
+
+  private async persistRegistration(data: RegisterDto, passwordHash: string, tokenHash: string, createdAt: Date, expiresAt: Date) {
     try {
       return await this.usersService.create({
         email: data.email,
@@ -59,6 +73,9 @@ export class AuthService {
         timezone: data.timezone ?? 'UTC',
         emailVerified: false,
         isActive: true,
+        emailVerificationTokens: {
+          create: { email: data.email, tokenHash, createdAt, expiresAt },
+        },
       });
     } catch (error) {
       if (
