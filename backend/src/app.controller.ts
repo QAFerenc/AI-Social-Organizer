@@ -1,4 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
+import { Public } from './auth/public.decorator.js';
 import { AppService } from './app.service.js';
 import { PrismaService } from './prisma/prisma.service.js';
 
@@ -9,11 +10,13 @@ export class AppController {
     private readonly prisma: PrismaService,
   ) {}
 
+  @Public()
   @Get()
   getHello(): string {
     return this.appService.getHello();
   }
 
+  @Public()
   @Get('health')
   getHealth() {
     return {
@@ -25,6 +28,7 @@ export class AppController {
     };
   }
 
+  @Public()
   @Get('health/database')
   async getDatabaseHealth() {
     await this.prisma.$queryRaw`SELECT 1`;

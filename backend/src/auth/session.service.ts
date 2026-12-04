@@ -115,86 +115,53 @@ export class SessionService {
         newRefreshToken,
       );
 
-    try {
-      return await this.prisma.$transaction(
-        async (tx) => {
+    // Retry serialization conflicts so a concurrent replay is checked against
+    // committed token history, rather than silently ignored.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const result = await this.prisma.$transaction(async (tx) => {
           const now = new Date();
-
-          const session =
-            await tx.authSession.findUnique({
-              where: {
-                refreshTokenHash: currentHash,
-              },
-              include: {
-                user: {
-                  select: {
-                    id: true,
-                    isActive: true,
-                    emailVerified: true,
-                  },
-                },
-              },
+          const session = await tx.authSession.findUnique({
+            where: { refreshTokenHash: currentHash },
+            include: { user: { select: { id: true, isActive: true, emailVerified: true } } },
+          });
+          if (!session) {
+            const consumed = await tx.consumedRefreshToken.findUnique({
+              where: { tokenHash: currentHash }, select: { sessionId: true },
             });
-
-          if (
-            !session ||
-            session.revokedAt !== null ||
-            session.expiresAt <= now ||
-            !session.user.isActive ||
-            !session.user.emailVerified
-          ) {
-            throw new UnauthorizedException(
-              'Invalid or expired session',
-            );
+            if (consumed) {
+              await tx.authSession.updateMany({
+                where: { id: consumed.sessionId, revokedAt: null, expiresAt: { gt: now } },
+                data: { revokedAt: now },
+              });
+            }
+            // Return normally so revocation commits before HTTP 401.
+            return null;
           }
-
-          const accessToken =
-            await this.tokenService.createAccessToken(
-              session.userId,
-              session.id,
-            );
-
-          const updated =
-            await tx.authSession.updateMany({
-              where: {
-                id: session.id,
-                refreshTokenHash: currentHash,
-                revokedAt: null,
-                expiresAt: { gt: now },
-              },
-              data: {
-                refreshTokenHash:
-                  newRefreshTokenHash,
-                lastUsedAt: now,
-              },
-            });
-
-          if (updated.count !== 1) {
-            throw new UnauthorizedException(
-              'Invalid or expired session',
-            );
+          if (session.revokedAt !== null || session.expiresAt <= now ||
+              !session.user.isActive || !session.user.emailVerified) {
+            return null;
           }
-
-          return {
-            accessToken,
-            refreshToken: newRefreshToken,
-            sessionId: session.id,
-            expiresIn:
-              AUTH_CONFIG.accessTokenLifetimeSeconds,
-            refreshExpiresAt: session.expiresAt,
-          };
-        },
-        { isolationLevel: 'Serializable' },
-      );
-    } catch (error) {
-      if (this.isTransactionConflict(error)) {
-        throw new UnauthorizedException(
-          'Invalid or expired session',
-        );
+          const accessToken = await this.tokenService.createAccessToken(session.userId, session.id);
+          const updated = await tx.authSession.updateMany({
+            where: { id: session.id, refreshTokenHash: currentHash, revokedAt: null, expiresAt: { gt: now } },
+            data: { refreshTokenHash: newRefreshTokenHash, lastUsedAt: now },
+          });
+          if (updated.count !== 1) return null;
+          await tx.consumedRefreshToken.create({
+            data: { sessionId: session.id, tokenHash: currentHash, consumedAt: now },
+          });
+          return { accessToken, refreshToken: newRefreshToken, sessionId: session.id,
+            expiresIn: AUTH_CONFIG.accessTokenLifetimeSeconds, refreshExpiresAt: session.expiresAt };
+        }, { isolationLevel: 'Serializable' });
+        if (!result) throw new UnauthorizedException('Invalid or expired session');
+        return result;
+      } catch (error) {
+        if (!this.isTransactionConflict(error)) throw error;
+        if (attempt === 2) throw new UnauthorizedException('Invalid or expired session');
       }
-
-      throw error;
     }
+    throw new UnauthorizedException('Invalid or expired session');
   }
 
   async validateSession(

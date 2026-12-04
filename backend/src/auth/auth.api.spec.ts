@@ -1,3 +1,4 @@
+import { AuthRateLimitMiddleware } from './auth-rate-limit.middleware.js';
 import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { ConflictException, ValidationPipe } from '@nestjs/common';
@@ -70,16 +71,16 @@ describe('AuthController - HTTP API Tests', () => {
 });
 
 describe('AuthModule - Registration Security', () => {
-  it('API005 - keeps public registration endpoint disabled', async () => {
+  it('API005 - rejects invalid public registration before persistence', async () => {
     const usersServiceMock = { findByEmail: vi.fn(), create: vi.fn() };
     const moduleRef = await Test.createTestingModule({
       imports: [AuthModule], providers: [{ provide: PrismaService, useValue: {} }],
-    }).overrideProvider(UsersService).useValue(usersServiceMock).compile();
+    }).overrideProvider(PrismaService).useValue({ $queryRaw: vi.fn().mockResolvedValue([{ count: 1 }]), $executeRaw: vi.fn().mockResolvedValue(0) }).overrideProvider(UsersService).useValue(usersServiceMock).overrideProvider(AuthRateLimitMiddleware).useValue({ use: (_req: unknown, _res: unknown, next: () => void) => next() }).compile();
     const app = moduleRef.createNestApplication();
     configureValidation(app);
     try {
       await app.init();
-      await request(app.getHttpServer()).post('/auth/register').send(validInput).expect(404);
+      await request(app.getHttpServer()).post('/auth/register').send({...validInput, email: 'invalid'}).expect(400);
       expect(usersServiceMock.findByEmail).not.toHaveBeenCalled();
       expect(usersServiceMock.create).not.toHaveBeenCalled();
     } finally { await app.close(); }

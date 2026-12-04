@@ -1,4 +1,12 @@
+import { MiddlewareConsumer, NestModule, RequestMethod } from '@nestjs/common';
+import { AuthRateLimitMiddleware } from './auth-rate-limit.middleware.js';
+import { AuthController } from './auth.controller.js';
+import { LoginController } from './login.controller.js';
+import { EmailVerificationController } from './email-verification.controller.js';
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { AuthGuard } from './auth.guard.js';
+import { ProfileController } from './profile.controller.js';
 
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { UsersModule } from '../users/users.module.js';
@@ -20,7 +28,10 @@ import { LoginService } from './login.service.js';
     EmailModule,
   ],
 
+  controllers: [ProfileController, AuthController, LoginController, EmailVerificationController],
   providers: [
+    AuthRateLimitMiddleware,
+    { provide: APP_GUARD, useClass: AuthGuard },
     AuthService,
     PasswordService,
     EmailVerificationService,
@@ -40,4 +51,10 @@ import { LoginService } from './login.service.js';
     LoginService,
   ],
 })
-export class AuthModule {}
+export class AuthModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(AuthRateLimitMiddleware).forRoutes(
+      ...['register', 'login', 'refresh', 'verify-email', 'resend-verification'].map(path => ({ path: `auth/${path}`, method: RequestMethod.POST })),
+    );
+  }
+}

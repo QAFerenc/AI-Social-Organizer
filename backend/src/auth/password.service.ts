@@ -1,4 +1,4 @@
-
+import { ServiceUnavailableException } from '@nestjs/common';
 import {
   Injectable,
   BadRequestException,
@@ -20,6 +20,12 @@ export const PASSWORD_CONFIG = Object.freeze({
 
 @Injectable()
 export class PasswordService {
+  private static active = 0;
+  private async bounded<T>(work: () => Promise<T>): Promise<T> {
+    if (PasswordService.active >= 2) throw new ServiceUnavailableException('Secure password processing is temporarily unavailable');
+    PasswordService.active++;
+    try { return await work(); } finally { PasswordService.active--; }
+  }
   private readonly options = {
     type: argon2.argon2id,
     memoryCost: PASSWORD_CONFIG.memoryCost,
@@ -51,10 +57,10 @@ export class PasswordService {
   async hashPassword(password: string): Promise<string> {
     this.validatePassword(password);
 
-    return argon2.hash(password, {
+    return this.bounded(() => argon2.hash(password, {
       ...this.options,
       salt: randomBytes(PASSWORD_CONFIG.saltLength),
-    });
+    }));
   }
 
   async verifyPassword(
@@ -74,8 +80,9 @@ export class PasswordService {
     }
 
     try {
-      return await argon2.verify(passwordHash, password);
-    } catch {
+      return await this.bounded(() => argon2.verify(passwordHash, password));
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) throw error;
       return false;
     }
   }

@@ -471,9 +471,10 @@ model EmailVerificationToken {
 }
 
 model AuthSession {
-  id               String @id @default(uuid()) @db.Uuid
-  userId           String @db.Uuid
-  refreshTokenHash String @unique @db.VarChar(64)
+  consumedRefreshTokens ConsumedRefreshToken[]
+  id                    String                 @id @default(uuid()) @db.Uuid
+  userId                String                 @db.Uuid
+  refreshTokenHash      String                 @unique @db.VarChar(64)
 
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
@@ -484,5 +485,23 @@ model AuthSession {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model ConsumedRefreshToken {
+  id         String      @id @default(uuid()) @db.Uuid
+  sessionId  String      @db.Uuid
+  tokenHash  String      @unique @db.VarChar(64)
+  consumedAt DateTime    @default(now()) @db.Timestamptz(3)
+  session    AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+model RateLimitCounter {
+  key       String   @id @db.VarChar(64)
+  count     Int      @default(0)
+  expiresAt DateTime @db.Timestamptz(3)
+
   @@index([expiresAt])
 }

@@ -7,10 +7,10 @@ import type { TokenService } from './token.service.js';
 describe('SessionService',()=>{
  const user={id:'u',isActive:true,emailVerified:true};
  const row={id:'s',userId:'u',user,revokedAt:null,expiresAt:new Date(Date.now()+86400000)};
- const db={user:{findUnique:vi.fn()},authSession:{create:vi.fn(),findUnique:vi.fn(),findFirst:vi.fn(),updateMany:vi.fn()},$transaction:vi.fn()};
+ const db={consumedRefreshToken:{findUnique:vi.fn(),create:vi.fn()},user:{findUnique:vi.fn()},authSession:{create:vi.fn(),findUnique:vi.fn(),findFirst:vi.fn(),updateMany:vi.fn()},$transaction:vi.fn()};
  const token={generateRefreshToken:vi.fn(),hashRefreshToken:vi.fn(),createAccessToken:vi.fn()};
  const s=new SessionService(db as unknown as PrismaService,token as unknown as TokenService);
- beforeEach(()=>{vi.resetAllMocks();db.$transaction.mockImplementation(async fn=>fn(db));db.user.findUnique.mockResolvedValue(user);db.authSession.findUnique.mockResolvedValue(row);db.authSession.findFirst.mockResolvedValue({id:'s'});db.authSession.updateMany.mockResolvedValue({count:1});token.generateRefreshToken.mockReturnValue('new');token.hashRefreshToken.mockImplementation(t=>'hash-'+t);token.createAccessToken.mockResolvedValue('jwt');});
+ beforeEach(()=>{vi.resetAllMocks();db.$transaction.mockImplementation(async fn=>fn(db));db.consumedRefreshToken.findUnique.mockResolvedValue(null);db.user.findUnique.mockResolvedValue(user);db.authSession.findUnique.mockResolvedValue(row);db.authSession.findFirst.mockResolvedValue({id:'s'});db.authSession.updateMany.mockResolvedValue({count:1});token.generateRefreshToken.mockReturnValue('new');token.hashRefreshToken.mockImplementation(t=>'hash-'+t);token.createAccessToken.mockResolvedValue('jwt');});
 
   it('UT262 - create session', async () => { const r=await s.createSession('u');expect(r.accessToken).toBe('jwt');expect(db.authSession.create).toHaveBeenCalledWith({data:expect.objectContaining({id:r.sessionId,userId:'u',refreshTokenHash:'hash-new'})}); });
   it('UT263 - missing account', async () => { db.user.findUnique.mockResolvedValue(null);await expect(s.createSession('u')).rejects.toBeInstanceOf(UnauthorizedException);expect(db.authSession.create).not.toHaveBeenCalled(); });

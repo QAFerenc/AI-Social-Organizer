@@ -1,3 +1,4 @@
+import { AuthRateLimitMiddleware } from './auth-rate-limit.middleware.js';
 import 'reflect-metadata';
 import { describe,it,expect,beforeAll,afterAll,beforeEach,afterEach,vi } from 'vitest';
 import { ValidationPipe,UnauthorizedException } from '@nestjs/common';
@@ -36,5 +37,5 @@ describe('Login HTTP API',()=>{
   it('API037 - reject duplicate cookie', async () => { await post('refresh').set('Cookie',cookie+'; '+cookie).expect(401);expect(service.refresh).not.toHaveBeenCalled(); });
   it('API038 - logout clears cookie', async () => { const r=await post('logout').set('Authorization','Bearer jwt').expect(204);expect(service.logout).toHaveBeenCalledWith('jwt');expect(String(r.headers['set-cookie'])).toContain('aso_refresh_token=;'); });
   it('API039 - logout all requires bearer', async () => { await post('logout-all').expect(401);expect(service.logoutAll).not.toHaveBeenCalled();await post('logout-all').set('Authorization','Bearer jwt').expect(204);expect(service.logoutAll).toHaveBeenCalledWith('jwt'); });
-  it('API040 - public endpoints remain disabled', async () => { const m=await Test.createTestingModule({imports:[AuthModule]}).overrideProvider(PrismaService).useValue({}).compile();const isolated=m.createNestApplication();try{await isolated.init();for(const path of ['login','refresh','logout','logout-all'])await request(isolated.getHttpServer()).post('/auth/'+path).expect(404);}finally{await isolated.close();} });
+  it('API040 - activated endpoints reject missing origin or authentication', async () => { const m=await Test.createTestingModule({imports:[AuthModule]}).overrideProvider(PrismaService).useValue({ $queryRaw: vi.fn().mockResolvedValue([{ count: 1 }]), $executeRaw: vi.fn().mockResolvedValue(0) }).overrideProvider(AuthRateLimitMiddleware).useValue({ use: (_req: unknown, _res: unknown, next: () => void) => next() }).compile();const isolated=m.createNestApplication();try{await isolated.init();for(const path of ['login','refresh'])await request(isolated.getHttpServer()).post('/auth/'+path).expect(403);for(const path of ['logout','logout-all'])await request(isolated.getHttpServer()).post('/auth/'+path).expect(401);}finally{await isolated.close();} });
 });

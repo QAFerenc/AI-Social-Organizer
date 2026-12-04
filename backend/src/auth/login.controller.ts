@@ -1,3 +1,4 @@
+import { Public } from './public.decorator.js';
 import {
   Controller,
   Post,
@@ -134,6 +135,7 @@ export class LoginController {
   }
 
   @Header('Cache-Control', 'no-store')
+  @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
   async login(
@@ -150,6 +152,7 @@ export class LoginController {
   }
 
   @Header('Cache-Control', 'no-store')
+  @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   async refresh(

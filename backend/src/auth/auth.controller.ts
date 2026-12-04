@@ -1,4 +1,4 @@
-
+import { Public } from './public.decorator.js';
 import {
   Controller,
   Post,
@@ -15,6 +15,7 @@ export class AuthController {
     private readonly authService: AuthService,
   ) {}
 
+  @Public()
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
   async register(
