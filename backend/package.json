@@ -16,7 +16,7 @@
     "start:prod": "node dist/main",
     "lint": "oxlint --type-aware src/ test/",
     "test": "vitest run --exclude \"**/*.integration.spec.ts\"",
-    "test:integration": "vitest run integration.spec.ts --testTimeout=30000 --hookTimeout=30000",
+    "test:integration": "vitest run integration.spec.ts --testTimeout=30000 --hookTimeout=30000 --maxWorkers=1 --no-file-parallelism",
     "test:all": "npm run test && npm run test:integration",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
@@ -26,6 +26,7 @@
   "dependencies": {
     "@nestjs/common": "^12.0.1",
     "@nestjs/core": "^12.0.1",
+    "@nestjs/jwt": "^12.0.5",
     "@nestjs/observe": "^0.3.0",
     "@nestjs/platform-express": "^12.0.1",
     "@prisma/adapter-pg": "^7.10.1",

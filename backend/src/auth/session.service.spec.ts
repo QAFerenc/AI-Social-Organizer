@@ -1,0 +1,30 @@
+import 'reflect-metadata';
+import { describe,it,expect,beforeEach,vi } from 'vitest';
+import { UnauthorizedException } from '@nestjs/common';
+import { SessionService } from './session.service.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
+import type { TokenService } from './token.service.js';
+describe('SessionService',()=>{
+ const user={id:'u',isActive:true,emailVerified:true};
+ const row={id:'s',userId:'u',user,revokedAt:null,expiresAt:new Date(Date.now()+86400000)};
+ const db={user:{findUnique:vi.fn()},authSession:{create:vi.fn(),findUnique:vi.fn(),findFirst:vi.fn(),updateMany:vi.fn()},$transaction:vi.fn()};
+ const token={generateRefreshToken:vi.fn(),hashRefreshToken:vi.fn(),createAccessToken:vi.fn()};
+ const s=new SessionService(db as unknown as PrismaService,token as unknown as TokenService);
+ beforeEach(()=>{vi.resetAllMocks();db.$transaction.mockImplementation(async fn=>fn(db));db.user.findUnique.mockResolvedValue(user);db.authSession.findUnique.mockResolvedValue(row);db.authSession.findFirst.mockResolvedValue({id:'s'});db.authSession.updateMany.mockResolvedValue({count:1});token.generateRefreshToken.mockReturnValue('new');token.hashRefreshToken.mockImplementation(t=>'hash-'+t);token.createAccessToken.mockResolvedValue('jwt');});
+
+  it('UT262 - create session', async () => { const r=await s.createSession('u');expect(r.accessToken).toBe('jwt');expect(db.authSession.create).toHaveBeenCalledWith({data:expect.objectContaining({id:r.sessionId,userId:'u',refreshTokenHash:'hash-new'})}); });
+  it('UT263 - missing account', async () => { db.user.findUnique.mockResolvedValue(null);await expect(s.createSession('u')).rejects.toBeInstanceOf(UnauthorizedException);expect(db.authSession.create).not.toHaveBeenCalled(); });
+  it('UT264 - inactive account', async () => { db.user.findUnique.mockResolvedValue({...user,isActive:false});await expect(s.createSession('u')).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT265 - unverified account', async () => { db.user.findUnique.mockResolvedValue({...user,emailVerified:false});await expect(s.createSession('u')).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT266 - rotation uses conditional update', async () => { const r=await s.refreshSession('old');expect(r.refreshToken).toBe('new');expect(db.authSession.updateMany).toHaveBeenCalledWith({where:expect.objectContaining({id:'s',refreshTokenHash:'hash-old',revokedAt:null}),data:expect.objectContaining({refreshTokenHash:'hash-new'})}); });
+  it('UT267 - absolute expiry preserved', async () => { expect((await s.refreshSession('old')).refreshExpiresAt).toEqual(row.expiresAt); });
+  it('UT268 - unknown refresh', async () => { db.authSession.findUnique.mockResolvedValue(null);await expect(s.refreshSession('old')).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT269 - expired refresh', async () => { db.authSession.findUnique.mockResolvedValue({...row,expiresAt:new Date(0)});await expect(s.refreshSession('old')).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT270 - revoked refresh', async () => { db.authSession.findUnique.mockResolvedValue({...row,revokedAt:new Date()});await expect(s.refreshSession('old')).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT271 - inactive refresh account', async () => { db.authSession.findUnique.mockResolvedValue({...row,user:{...user,isActive:false}});await expect(s.refreshSession('old')).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT272 - lost rotation race', async () => { db.authSession.updateMany.mockResolvedValue({count:0});await expect(s.refreshSession('old')).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT273 - serialization conflict', async () => { db.$transaction.mockRejectedValue({code:'P2034'});await expect(s.refreshSession('old')).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT274 - session ownership filter', async () => { expect(await s.validateSession('u','s')).toBe(true);expect(db.authSession.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({id:'s',userId:'u',revokedAt:null,user:{isActive:true,emailVerified:true}})})); });
+  it('UT275 - revoke current session', async () => { await s.revokeSession('u','s');expect(db.authSession.updateMany).toHaveBeenCalledWith({where:{id:'s',userId:'u',revokedAt:null},data:{revokedAt:expect.any(Date)}}); });
+  it('UT276 - revoke all scoped', async () => { expect(await s.revokeAllSessions('u')).toBe(1);expect(db.authSession.updateMany).toHaveBeenCalledWith({where:{userId:'u',revokedAt:null},data:{revokedAt:expect.any(Date)}}); });
+});

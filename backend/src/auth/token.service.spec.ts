@@ -1,0 +1,31 @@
+import 'reflect-metadata';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { JwtService } from '@nestjs/jwt';
+import { TokenService } from './token.service.js';
+import { AUTH_CONFIG } from './auth.config.js';
+import { createHash } from 'node:crypto';
+import { UnauthorizedException, ServiceUnavailableException } from '@nestjs/common';
+describe('TokenService', () => {
+ const s = new TokenService();
+ const secret = 'a'.repeat(96);
+ beforeEach(() => vi.stubEnv('JWT_SECRET', secret));
+ afterEach(() => vi.unstubAllEnvs());
+ const sign = (payload: object, options = {}) => new JwtService().signAsync(payload, {secret, algorithm:'HS256', issuer: AUTH_CONFIG.issuer, audience: AUTH_CONFIG.audience, expiresIn:900, ...options});
+ const payload = {sub:'user',sid:'session',type:'access'};
+
+  it('UT247 - refresh format', async () => { expect(s.generateRefreshToken()).toMatch(/^[a-f0-9]{64}$/); });
+  it('UT248 - unique refresh tokens', async () => { expect(new Set(Array.from({length:100},()=>s.generateRefreshToken())).size).toBe(100); });
+  it('UT249 - valid refresh', async () => { expect(s.isValidRefreshToken('a'.repeat(64))).toBe(true); });
+  it('UT250 - invalid refresh formats', async () => { for(const v of [null, 1, '', 'A'.repeat(64), 'a'.repeat(63)]) expect(s.isValidRefreshToken(v)).toBe(false); });
+  it('UT251 - hash matches SHA256', async () => { const t=s.generateRefreshToken(); expect(s.hashRefreshToken(t)).toBe(createHash('sha256').update(t).digest('hex')); });
+  it('UT252 - reject invalid hash input', async () => { expect(()=>s.hashRefreshToken('bad')).toThrow(UnauthorizedException); });
+  it('UT253 - JWT round trip', async () => { expect(await s.verifyAccessToken(await s.createAccessToken('user','session'))).toEqual(payload); });
+  it('UT254 - JWT lifetime', async () => { const d=new JwtService().decode(await s.createAccessToken('user','session')); expect(d.exp-d.iat).toBe(900); });
+  it('UT255 - missing secret', async () => { vi.stubEnv('JWT_SECRET',''); await expect(s.createAccessToken('u','s')).rejects.toBeInstanceOf(ServiceUnavailableException); });
+  it('UT256 - short secret', async () => { vi.stubEnv('JWT_SECRET','short'); await expect(s.verifyAccessToken('bad')).rejects.toBeInstanceOf(ServiceUnavailableException); });
+  it('UT257 - expired JWT', async () => { await expect(s.verifyAccessToken(await sign(payload,{expiresIn:-1}))).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT258 - wrong signature', async () => { await expect(s.verifyAccessToken(await sign(payload,{secret:'b'.repeat(96)}))).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT259 - wrong issuer', async () => { await expect(s.verifyAccessToken(await sign(payload,{issuer:'other'}))).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT260 - wrong audience', async () => { await expect(s.verifyAccessToken(await sign(payload,{audience:'other'}))).rejects.toBeInstanceOf(UnauthorizedException); });
+  it('UT261 - invalid claims and malformed JWT', async () => { for(const v of ['bad',await sign({...payload,type:'refresh'}),await sign({...payload,sid:''}),await sign({...payload,sub:123})]) await expect(s.verifyAccessToken(v)).rejects.toBeInstanceOf(UnauthorizedException); });
+});

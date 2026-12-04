@@ -9,6 +9,10 @@ import { AuthService } from './auth.service.js';
 import { PasswordService } from './password.service.js';
 import { EmailVerificationService } from './email-verification.service.js';
 
+import { TokenService } from './token.service.js';
+import { SessionService } from './session.service.js';
+import { LoginService } from './login.service.js';
+
 @Module({
   imports: [
     PrismaModule,
@@ -21,6 +25,9 @@ import { EmailVerificationService } from './email-verification.service.js';
     PasswordService,
     EmailVerificationService,
     VerificationResendService,
+    TokenService,
+    SessionService,
+    LoginService,
   ],
 
   exports: [
@@ -28,6 +35,9 @@ import { EmailVerificationService } from './email-verification.service.js';
     PasswordService,
     EmailVerificationService,
     VerificationResendService,
+    TokenService,
+    SessionService,
+    LoginService,
   ],
 })
 export class AuthModule {}

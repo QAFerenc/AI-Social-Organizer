@@ -1,0 +1,34 @@
+import 'reflect-metadata';
+import { describe,it,expect,beforeEach,vi } from 'vitest';
+import { UnauthorizedException,BadRequestException } from '@nestjs/common';
+import { LoginService } from './login.service.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
+import type { PasswordService } from './password.service.js';
+import type { SessionService } from './session.service.js';
+import type { TokenService } from './token.service.js';
+describe('LoginService',()=>{
+ const input={email:'test@example.com',password:' password '};
+ const user={id:'u',passwordHash:'stored',isActive:true,emailVerified:true};
+ const db={user:{findUnique:vi.fn()}};
+ const password={hashPassword:vi.fn(),verifyPassword:vi.fn()};
+ const session={createSession:vi.fn(),refreshSession:vi.fn(),validateSession:vi.fn(),revokeSession:vi.fn(),revokeAllSessions:vi.fn()};
+ const token={verifyAccessToken:vi.fn()};
+ let s:LoginService;
+ beforeEach(()=>{vi.resetAllMocks();s=new LoginService(db as unknown as PrismaService,password as unknown as PasswordService,session as unknown as SessionService,token as unknown as TokenService);db.user.findUnique.mockResolvedValue(user);password.hashPassword.mockResolvedValue('dummy');password.verifyPassword.mockResolvedValue(true);session.createSession.mockResolvedValue({accessToken:'jwt'});session.validateSession.mockResolvedValue(true);token.verifyAccessToken.mockResolvedValue({sub:'u',sid:'s',type:'access'});});
+
+  it('UT277 - successful login', async () => { expect(await s.login(input)).toEqual({accessToken:'jwt'});expect(session.createSession).toHaveBeenCalledWith('u'); });
+  it('UT278 - normalized email', async () => { await s.login({...input,email:' TEST@EXAMPLE.COM '});expect(db.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({where:{email:input.email}})); });
+  it('UT279 - password whitespace preserved', async () => { await s.login(input);expect(password.verifyPassword).toHaveBeenCalledWith(input.password,'stored'); });
+  it('UT280 - invalid email', async () => { await expect(s.login({...input,email:'bad'})).rejects.toBeInstanceOf(BadRequestException);expect(db.user.findUnique).not.toHaveBeenCalled(); });
+  it('UT281 - empty password', async () => { await expect(s.login({...input,password:''})).rejects.toBeInstanceOf(BadRequestException); });
+  it('UT282 - oversized password', async () => { await expect(s.login({...input,password:'a'.repeat(129)})).rejects.toBeInstanceOf(BadRequestException); });
+  it('UT283 - extra property rejected', async () => { const v={...input,isAdmin:true};await expect(s.login(v)).rejects.toBeInstanceOf(BadRequestException); });
+  it('UT284 - unknown account uses dummy hash', async () => { db.user.findUnique.mockResolvedValue(null);await expect(s.login(input)).rejects.toThrow('Invalid email or password');expect(password.verifyPassword).toHaveBeenCalledWith(input.password,'dummy');expect(session.createSession).not.toHaveBeenCalled(); });
+  it('UT285 - wrong password', async () => { password.verifyPassword.mockResolvedValue(false);await expect(s.login(input)).rejects.toThrow('Invalid email or password');expect(session.createSession).not.toHaveBeenCalled(); });
+  it('UT286 - inactive account', async () => { db.user.findUnique.mockResolvedValue({...user,isActive:false});await expect(s.login(input)).rejects.toThrow('Invalid email or password'); });
+  it('UT287 - unverified account', async () => { db.user.findUnique.mockResolvedValue({...user,emailVerified:false});await expect(s.login(input)).rejects.toThrow('Invalid email or password'); });
+  it('UT288 - refresh delegation', async () => { session.refreshSession.mockResolvedValue({accessToken:'new'});expect(await s.refresh('raw')).toEqual({accessToken:'new'});expect(session.refreshSession).toHaveBeenCalledWith('raw'); });
+  it('UT289 - logout current', async () => { await s.logout('jwt');expect(session.revokeSession).toHaveBeenCalledWith('u','s'); });
+  it('UT290 - invalid session blocks logout', async () => { session.validateSession.mockResolvedValue(false);await expect(s.logout('jwt')).rejects.toBeInstanceOf(UnauthorizedException);expect(session.revokeSession).not.toHaveBeenCalled(); });
+  it('UT291 - logout all scoped', async () => { await s.logoutAll('jwt');expect(session.revokeAllSessions).toHaveBeenCalledWith('u'); });
+});
