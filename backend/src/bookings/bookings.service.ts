@@ -9,6 +9,9 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { BookingType } from '../generated/prisma/client.js';
 
+import type { Prisma } from '../generated/prisma/client.js';
+import { expandBusyPeriod, validateQueryRange } from '../calendar/calendar-time.js';
+
 export interface CreateBookingInput {
   title: string;
   description?: string;
@@ -25,6 +28,65 @@ export class BookingsService {
   constructor(
     private readonly prisma: PrismaService,
   ) {}
+
+  private async schedulingTransaction<T>(
+    operation: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        return await this.prisma.$transaction(operation, {
+          isolationLevel: 'Serializable',
+          maxWait: 5000,
+          timeout: 15000,
+        });
+      } catch (error) {
+        if (
+          typeof error !== 'object' ||
+          error === null ||
+          !('code' in error) ||
+          error.code !== 'P2034'
+        ) {
+          throw error;
+        }
+
+        if (attempt === 3) {
+          throw new ConflictException(
+            'Scheduling conflict. Please try again.',
+          );
+        }
+      }
+    }
+
+    throw new ConflictException(
+      'Scheduling conflict. Please try again.',
+    );
+  }
+
+
+
+  private async assertRecurringAvailability(
+    tx: Prisma.TransactionClient,
+    userIds: string[],
+    startTime: Date,
+    endTime: Date,
+  ): Promise<void> {
+    validateQueryRange(startTime, endTime);
+
+    const periods = await tx.busyPeriod.findMany({
+      where: {
+        userId: { in: userIds },
+        isActive: true,
+      },
+    });
+
+    if (periods.some(period =>
+      expandBusyPeriod(period, startTime, endTime).length > 0,
+    )) {
+      throw new ConflictException(
+        'One or more participants are unavailable',
+      );
+    }
+  }
 
   private validateTimeRange(
     startTime?: Date,
@@ -435,7 +497,7 @@ async confirmBooking(
   organizerId: string,
   bookingId: string,
 ) {
-  return this.prisma.$transaction(async (tx) => {
+  return this.schedulingTransaction(async (tx)  => {
     const booking = await tx.booking.findUnique({
       where: { id: bookingId },
       include: {
@@ -536,6 +598,10 @@ async confirmBooking(
       );
     }
 
+    await this.assertRecurringAvailability(
+      tx, userIds, startTime, endTime,
+    );
+
     const conflictingEvent =
       await tx.calendarEvent.findFirst({
         where: {
@@ -605,9 +671,7 @@ async confirmBooking(
     });
 
     return updatedBooking;
-  }, {
-    isolationLevel: 'Serializable',
-  });
+    });
 }
 
 
@@ -855,7 +919,7 @@ async confirmRescheduling(
   organizerId: string,
   bookingId: string,
 ) {
-  return this.prisma.$transaction(async (tx) => {
+  return this.schedulingTransaction(async (tx) => {
     const booking = await tx.booking.findUnique({
       where: { id: bookingId },
     });
@@ -940,6 +1004,10 @@ async confirmRescheduling(
       );
     }
 
+    await this.assertRecurringAvailability(
+      tx, userIds, startTime, endTime,
+    );
+
     const conflictingEvent =
       await tx.calendarEvent.findFirst({
         where: {
@@ -1018,9 +1086,7 @@ async confirmRescheduling(
     });
 
     return updatedBooking;
-  }, {
-    isolationLevel: 'Serializable',
-  });
+   });
 }
 
 

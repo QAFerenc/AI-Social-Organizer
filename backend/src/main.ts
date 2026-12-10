@@ -14,7 +14,7 @@ async function bootstrap() {
   }
   app.use(helmet());
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (/^\/auth(?:\/|$)/i.test(req.path)) res.setHeader('Cache-Control', 'no-store');
+    if (/^\/(?:auth|calendar)(?:\/|$)/i.test(req.path)) res.setHeader('Cache-Control', 'no-store');
     next();
   });
   app.enableCors({

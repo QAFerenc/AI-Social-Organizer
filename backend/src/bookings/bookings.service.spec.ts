@@ -98,6 +98,10 @@ const confirmedBooking = {
       findMany: vi.fn(),
     },
 
+    busyPeriod: {
+      findMany: vi.fn(),
+    },
+
     calendarEvent: {
       findFirst: vi.fn(),
       findMany: vi.fn(),
@@ -115,6 +119,7 @@ const confirmedBooking = {
 
   beforeEach(async () => {
     vi.resetAllMocks();
+    mockPrisma.busyPeriod.findMany.mockResolvedValue([]);
 
     mockPrisma.$transaction.mockImplementation(
       async (callback) => callback(mockPrisma),
@@ -1641,6 +1646,8 @@ describe('Rescheduling confirmation', () => {
         expect.any(Function),
         {
           isolationLevel: 'Serializable',
+          maxWait: 5000,
+          timeout: 15000,
         },
       );
   });
@@ -1925,9 +1932,140 @@ describe('Transaction error handling', () => {
         expect.any(Function),
         {
           isolationLevel: 'Serializable',
+          maxWait: 5000,
+          timeout: 15000,
         },
       );
   });
 });
 
+
+  describe('Recurring booking availability', () => {
+    const monday = new Date('2099-06-15T17:00:00Z');
+    const mondayEnd = new Date('2099-06-15T19:00:00Z');
+    const recurringPeriod = {
+      userId: organizerId, title: 'Private recurring commitment',
+      dayOfWeek: 'MONDAY', startMinute: 0, endMinute: 1440,
+      timezone: 'UTC', isActive: true,
+    };
+    const personal = {
+      ...mockBooking, type: 'PERSONAL', status: 'DRAFT',
+      startTime: monday, endTime: mondayEnd, participants: [],
+    };
+    const confirm = () => service.confirmBooking(organizerId, bookingId);
+    const reschedule = () => service.confirmRescheduling(organizerId, bookingId);
+    const prepareRescheduling = () => mockPrisma.booking.findUnique.mockResolvedValue({
+      ...personal, status: 'RESCHEDULING',
+      proposedStartTime: monday, proposedEndTime: mondayEnd,
+    });
+    const noWrites = () => {
+      expect(mockPrisma.booking.update).not.toHaveBeenCalled();
+      expect(mockPrisma.calendarEvent.createMany).not.toHaveBeenCalled();
+      expect(mockPrisma.calendarEvent.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.bookingHistory.create).not.toHaveBeenCalled();
+    };
+    beforeEach(() => {
+      mockPrisma.booking.findUnique.mockResolvedValue(personal);
+      mockPrisma.user.count.mockResolvedValue(1);
+      mockPrisma.calendarEvent.findFirst.mockResolvedValue(null);
+      mockPrisma.calendarEvent.findMany.mockResolvedValue([{ userId: organizerId }]);
+      mockPrisma.booking.update.mockResolvedValue({ ...personal, status: 'CONFIRMED' });
+      mockPrisma.calendarEvent.createMany.mockResolvedValue({ count: 1 });
+      mockPrisma.calendarEvent.updateMany.mockResolvedValue({ count: 1 });
+    });
+    it('UT-382: rejects a personal booking during a recurring commitment', async () => {
+      mockPrisma.busyPeriod.findMany.mockResolvedValue([recurringPeriod]);
+      await expect(confirm()).rejects.toThrow(ConflictException);
+      noWrites();
+    });
+    it('UT-383: allows bookings outside recurring commitments', async () => {
+      mockPrisma.busyPeriod.findMany.mockResolvedValue([{ ...recurringPeriod, startMinute: 480, endMinute: 600 }]);
+      expect((await confirm()).status).toBe('CONFIRMED');
+    });
+    it('UT-384: checks recurring commitments of accepted participants', async () => {
+      mockPrisma.booking.findUnique.mockResolvedValue({ ...personal, type: 'GROUP', status: 'PENDING', participants: [{ ...mockParticipant, status: 'ACCEPTED' }] });
+      mockPrisma.user.count.mockResolvedValue(2);
+      mockPrisma.busyPeriod.findMany.mockResolvedValue([{ ...recurringPeriod, userId: participantId }]);
+      await expect(confirm()).rejects.toThrow(ConflictException);
+      expect(mockPrisma.busyPeriod.findMany).toHaveBeenCalledWith({ where: { userId: { in: [organizerId, participantId] }, isActive: true } });
+      noWrites();
+    });
+    it('UT-385: excludes declined optional participants', async () => {
+      mockPrisma.booking.findUnique.mockResolvedValue({ ...personal, type: 'GROUP', status: 'PENDING', participants: [{ ...mockParticipant, status: 'ACCEPTED' }, { ...mockParticipant, userId: '55555555-5555-4555-8555-555555555555', status: 'DECLINED', isRequired: false }] });
+      mockPrisma.user.count.mockResolvedValue(2);
+      await confirm();
+      expect(mockPrisma.busyPeriod.findMany).toHaveBeenCalledWith({ where: { userId: { in: [organizerId, participantId] }, isActive: true } });
+    });
+    it('UT-386: permits adjacent appointments', async () => {
+      mockPrisma.busyPeriod.findMany.mockResolvedValue([{ ...recurringPeriod, startMinute: 480, endMinute: 1020 }]);
+      expect((await confirm()).status).toBe('CONFIRMED');
+    });
+    it('UT-387: rejects bookings longer than 31 days', async () => {
+      mockPrisma.booking.findUnique.mockResolvedValue({ ...personal, endTime: new Date('2099-08-15T19:00:00Z') });
+      await expect(confirm()).rejects.toThrow(BadRequestException);
+      noWrites();
+    });
+    it('UT-388: rejects rescheduling into a recurring commitment', async () => {
+      prepareRescheduling();
+      mockPrisma.busyPeriod.findMany.mockResolvedValue([recurringPeriod]);
+      await expect(reschedule()).rejects.toThrow(ConflictException);
+      noWrites();
+    });
+    it('UT-389: allows rescheduling outside recurring commitments', async () => {
+      prepareRescheduling();
+      mockPrisma.busyPeriod.findMany.mockResolvedValue([{ ...recurringPeriod, dayOfWeek: 'TUESDAY' }]);
+      expect((await reschedule()).status).toBe('CONFIRMED');
+      expect(mockPrisma.calendarEvent.updateMany).toHaveBeenCalledWith({ where: { bookingId, status: 'CONFIRMED' }, data: { startTime: monday, endTime: mondayEnd } });
+    });
+    it('UT-390: propagates recurring availability database errors without confirming', async () => {
+      const error = new Error('Database unavailable');
+      mockPrisma.busyPeriod.findMany.mockRejectedValue(error);
+      await expect(confirm()).rejects.toBe(error);
+      noWrites();
+    });
+    it('UT-391: does not disclose private recurring commitment details', async () => {
+      mockPrisma.busyPeriod.findMany.mockResolvedValue([recurringPeriod]);
+      await expect(confirm()).rejects.toMatchObject({ message: 'One or more participants are unavailable' });
+    });
+    it('UT-392: retries confirmation after a serialization conflict', async () => {
+      mockPrisma.$transaction.mockRejectedValueOnce({ code: 'P2034' });
+      expect((await confirm()).status).toBe('CONFIRMED');
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(2);
+      expect(mockPrisma.booking.update).toHaveBeenCalledTimes(1);
+    });
+    it('UT-393: returns a controlled conflict after three failed attempts', async () => {
+      mockPrisma.$transaction.mockRejectedValue({ code: 'P2034' });
+      await expect(confirm()).rejects.toMatchObject({ message: 'Scheduling conflict. Please try again.' });
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(3);
+      noWrites();
+    });
+    it('UT-394: does not retry unrelated database errors', async () => {
+      const error = new Error('Database unavailable');
+      mockPrisma.$transaction.mockRejectedValue(error);
+      await expect(confirm()).rejects.toBe(error);
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+      noWrites();
+    });
+    it('UT-395: retries rescheduling after two serialization conflicts', async () => {
+      prepareRescheduling();
+      mockPrisma.$transaction.mockRejectedValueOnce({ code: 'P2034' }).mockRejectedValueOnce({ code: 'P2034' });
+      expect((await reschedule()).status).toBe('CONFIRMED');
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(3);
+      expect(mockPrisma.calendarEvent.updateMany).toHaveBeenCalledTimes(1);
+    });
+    it('UT-396: rechecks availability after a serialization conflict', async () => {
+      mockPrisma.busyPeriod.findMany.mockRejectedValueOnce({ code: 'P2034' }).mockResolvedValueOnce([recurringPeriod]);
+      await expect(confirm()).rejects.toThrow(ConflictException);
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(2);
+      expect(mockPrisma.busyPeriod.findMany).toHaveBeenCalledTimes(2);
+      noWrites();
+    });
+    it('UT-397: returns a controlled conflict when rescheduling retries are exhausted', async () => {
+      prepareRescheduling();
+      mockPrisma.$transaction.mockRejectedValue({ code: 'P2034' });
+      await expect(reschedule()).rejects.toBeInstanceOf(ConflictException);
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(3);
+      noWrites();
+    });
+  });
 });
