@@ -15,7 +15,7 @@
     "start:debug": "nest start --debug --watch --env-file .env",
     "start:prod": "node dist/main",
     "lint": "oxlint --type-aware src/ test/",
-    "test": "vitest run --exclude \"**/*.integration.spec.ts\"",
+    "test": "vitest run --exclude **/*.integration.spec.ts --maxWorkers=1 --no-file-parallelism",
     "test:integration": "vitest run integration.spec.ts --testTimeout=30000 --hookTimeout=30000 --maxWorkers=1 --no-file-parallelism",
     "test:all": "npm run test && npm run test:integration",
     "test:watch": "vitest",
@@ -42,7 +42,7 @@
     "rxjs": "^7.8.1"
   },
   "devDependencies": {
-    "@nestjs/cli": "^12.0.0",
+    "@nestjs/cli": "12.0.15",
     "@nestjs/schematics": "^12.0.0",
     "@nestjs/testing": "^12.0.1",
     "@types/express": "^5.0.0",
@@ -64,6 +64,9 @@
   "overrides": {
     "@prisma/config": {
       "effect": "3.22.6"
+    },
+    "@nestjs/cli": {
+      "minimatch": "11.0.12"
     }
   }
 }

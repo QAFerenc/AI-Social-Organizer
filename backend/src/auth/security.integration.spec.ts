@@ -1,9 +1,9 @@
 import 'reflect-metadata';
-import { describe,it,expect,vi,beforeEach,afterEach,beforeAll,afterAll } from 'vitest';
-import { AuthGuard } from './auth.guard.js';
+import { describe,it,expect,vi,beforeAll,afterAll } from 'vitest';
+
 import { SessionService } from './session.service.js';
 import { AuthRateLimitMiddleware } from './auth-rate-limit.middleware.js';
-import { PasswordService } from './password.service.js';
+
 import { randomUUID,randomBytes } from 'node:crypto';
 import 'dotenv/config';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -33,7 +33,7 @@ it("IT144 - rate increments",async()=>{const r=rate();await r.run();await r.run(
 it("IT145 - account limit",async()=>{const r=rate();await db.rateLimitCounter.create({data:{key:r.ak,count:5,expiresAt:new Date(Date.now()+60000)}});expect(await r.run()).toBe(429);},60000);
 it("IT146 - IP limit",async()=>{const r=rate();await db.rateLimitCounter.create({data:{key:r.ik,count:30,expiresAt:new Date(Date.now()+60000)}});expect(await r.run()).toBe(429);},60000);
 it("IT147 - expired counter resets",async()=>{const r=rate();await r.run();await db.rateLimitCounter.update({where:{key:r.ak},data:{count:5,expiresAt:new Date(0)}});expect(await r.run()).toBe(200);expect((await db.rateLimitCounter.findUniqueOrThrow({where:{key:r.ak}})).count).toBe(1);},60000);
-it("IT148 - atomic boundary",async()=>{const r=rate();await r.run();await db.rateLimitCounter.update({where:{key:r.ak},data:{count:4}});const results=await Promise.all([r.run(),r.run()]);expect(results.sort()).toEqual([200,429]);},60000);
+it("IT148 - atomic boundary",async()=>{const r=rate();await r.run();await db.rateLimitCounter.update({where:{key:r.ak},data:{count:4}});const results=await Promise.all([r.run(),r.run()]);expect(results.sort((a, b) => a - b)).toEqual([200,429]);},60000);
 it("IT149 - independent counters",async()=>{const a=rate(),b=rate();await a.run();await b.run();expect((await db.rateLimitCounter.findUniqueOrThrow({where:{key:b.ak}})).count).toBe(1);},60000);
 it("IT150 - refresh has no account counter",async()=>{const r=rate("refresh");expect(await r.run()).toBe(200);expect(await db.rateLimitCounter.findUnique({where:{key:r.ak}})).toBeNull();},60000);
 });

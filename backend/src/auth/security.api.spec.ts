@@ -1,10 +1,10 @@
 import 'reflect-metadata';
 import { describe,it,expect,vi,beforeEach,afterEach,beforeAll,afterAll } from 'vitest';
-import { AuthGuard } from './auth.guard.js';
+
 import { SessionService } from './session.service.js';
-import { AuthRateLimitMiddleware } from './auth-rate-limit.middleware.js';
-import { PasswordService } from './password.service.js';
-import { randomUUID,randomBytes } from 'node:crypto';
+
+
+import { randomUUID } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { ValidationPipe } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';

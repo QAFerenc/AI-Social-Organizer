@@ -1,10 +1,10 @@
 import 'reflect-metadata';
-import { describe,it,expect,vi,beforeEach,afterEach,beforeAll,afterAll } from 'vitest';
+import { describe,it,expect,vi,beforeEach,afterEach } from 'vitest';
 import { AuthGuard } from './auth.guard.js';
 import { SessionService } from './session.service.js';
 import { AuthRateLimitMiddleware } from './auth-rate-limit.middleware.js';
 import { PasswordService } from './password.service.js';
-import { randomUUID,randomBytes } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 describe('Security unit tests',()=>{
 const uid=randomUUID(),sid=randomUUID();
 const tokens={verifyAccessToken:vi.fn(),hashRefreshToken:vi.fn((x:string)=>'hash-'+x),generateRefreshToken:vi.fn(()=> 'new'),createAccessToken:vi.fn(async()=> 'jwt')};
